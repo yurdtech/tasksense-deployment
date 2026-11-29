@@ -141,7 +141,7 @@ stop–backup–migrate–start window as one process.
 
 | From → to | |
 | --- | --- |
-| Patch (`1.1.0 → 1.1.5`) | Directly. |
+| Patch (`1.1.0 → 1.1.6`) | Directly. |
 | Minor, skipping some (`1.0.2 → 1.3.0`) | Directly. Every migration in between runs, in order, in the `migrate` step. Read every release note in between. |
 | Major (`1.x → 2.0`) | Asks for confirmation. Rehearse on a restored copy first; assume a longer window. |
 | Older than what is installed | **Refused.** Use `rollback.sh` — going down is a restore, not an upgrade. |
@@ -378,6 +378,39 @@ Three changes come with 1.1.3 whether or not the worker is on:
 
 More on the worker: [15-SCALING-AND-HA](15-SCALING-AND-HA.md#the-automation-worker),
 [02-INSTALL-KUBERNETES](02-INSTALL-KUBERNETES.md).
+
+---
+
+## Upgrading from 1.1.5 to 1.1.6
+
+The procedure above, with nothing to edit first and no new variable. 1.1.6
+adds one schema migration, `020-legacy-accounts-into-memberships`, run in the
+`migrate` step and idempotent. It writes memberships, which 1.1.5 already
+reads, so the upgrade rolls pod by pod as before, and
+`./scripts/rollback.sh --app-only` / `helm rollback` to 1.1.5 keeps working.
+Coming from 1.1.4 or earlier, read
+[1.1.4 to 1.1.5](#upgrading-from-114-to-115) first: its space-access change
+comes with this upgrade too.
+
+**Read this before you upgrade if TaskSense syncs with Jira:** a migration's
+binding now keeps pulling from Jira (the second row).
+
+| Change | What to do |
+| --- | --- |
+| **Accounts from before memberships** — migration 020 gives every account that still carried its workspace and role on itself the membership those fields stood for, so nobody who is a member loses access. An account that was removed from the workspace but kept those fields no longer names it: it, and any API token it holds, can no longer reach the workspace | Nothing. The migrate log says how many accounts it gave a membership and how many removed members it cleared. |
+| **A Jira migration keeps pulling** — a migration's Jira → TaskSense binding that is not paused now reads Jira's new issues and changes every few minutes, as a live binding does. Nothing is written to Jira. Its first pass reaches back up to 30 days | Decide before the upgrade. To keep 1.1.5's behaviour, turn off *Keep pulling from Jira after the migration* in the binding's settings (under *After the migration*) as soon as 1.1.6 is up, or pause the binding first. Left on, expect the first pass to read the last 30 days of each project. |
+| **More of Jira travels live** — parent and epic, components, fix and affects versions, issue links, attachments and board order can travel both ways on a live binding | Nothing. Each is an Admin switch per binding, off for a binding made before 1.1.6. |
+| **Jira groups and roles from TaskSense** — *Change Jira groups and roles from TaskSense* (Sync → Settings) writes a group's or a space role's people to Jira first, then here | Nothing; it is off by default, and the token behind the binding then needs the right to change them in Jira. Jira permission schemes now land as Jira keeps them. |
+| **Jira people pair themselves** — once *Pair people with Jira automatically* (Sync → Settings) is on, a Jira person is paired with their TaskSense member on sign-in, daily and after a disconnect, and the tasks waiting for them get their assignee and reporter | Nothing; it is off by default. A sign-in waits up to 1.5 s for the pairing. |
+| **Tilo support desk** — members send problems, ideas and questions from the app (bottom right; the menu on a phone) and admins answer them under Company → Support requests. Requests stay in the TaskSense database; an optional mail copy goes through the configured SMTP server | It is on by default. Admin → Support turns it off, limits it to some squads, or sets the mail copy. |
+| **Boards read a page at a time** — kanban columns and swimlanes load as they are scrolled, with their counts from the server | Nothing. *Admin → Spaces → Kanban boards: finished work* can set *Hide completed* on every kanban board at once; nothing changes until it is applied. |
+| **A custom field can be indexed for search** — *indexed for search* on a field in Admin → Fields adds an index on `tasks` for that field (at most 10 per workspace), so board filters on it stay fast | Nothing; it is off for every field. MongoDB allows 64 indexes per collection: drop the superseded indexes below once you keep 1.1.6, before an admin indexes many fields. |
+| **Indexes** — new ones on `tasks` back the paged boards, labels and types. They replace `ws_1_title_1`, `ws_1_sq_1_as_1`, `ws_1_sprint_1_st_1_pts_1_resolution_1` (and its `_type_1` form), `ws_1_shadow.assignee.jira_1` and `ws_1_shadow.reporter.jira_1` | Nothing at the upgrade; the new ones are built in the background (`"indexes":"building"`). On a large database the replaced ones are left in place, and the API logs the `dropIndex` command for each. Run those once you keep 1.1.6. |
+| **API tokens** — a token policy (longest life, live tokens per person, calls a minute, rotation, revoke on a new password), tokens limited to some spaces, and service accounts, all on Admin → Security. History and the audit log name the token behind a change | Nothing changes until an admin sets them; every policy value and service accounts start off. |
+| **Jira-compatible API** — many more of Jira's REST calls answer, including Atlassian's gateway address `/ex/jira/{cloudId}/rest/…`; *Admin → Security → Jira-compatible API* can turn the whole surface off and lists the calls it does not answer | Nothing; it stays on, as before. |
+| **Webhooks** — a hook can send Jira's payload instead of TaskSense's, narrowed by JQL | Nothing; existing hooks keep TaskSense's payload. |
+| **Epics live on the Timeline again** — the Epics screen is folded into the Timeline, and each board shows its own epics; its links open the Timeline | Nothing. |
+| **What's New** — after the upgrade, people see the 1.1.6 notes once in the app | Admin → Overview → Workspace: *Show What's New after updates* stops the pop-up, *What's New* turns the notes off altogether. |
 
 ---
 

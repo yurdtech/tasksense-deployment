@@ -141,7 +141,7 @@ stop–backup–migrate–start window as one process.
 
 | From → to | |
 | --- | --- |
-| Patch (`1.1.0 → 1.1.6`) | Directly. |
+| Patch (`1.1.0 → 1.1.7`) | Directly. |
 | Minor, skipping some (`1.0.2 → 1.3.0`) | Directly. Every migration in between runs, in order, in the `migrate` step. Read every release note in between. |
 | Major (`1.x → 2.0`) | Asks for confirmation. Rehearse on a restored copy first; assume a longer window. |
 | Older than what is installed | **Refused.** Use `rollback.sh` — going down is a restore, not an upgrade. |
@@ -378,6 +378,41 @@ Three changes come with 1.1.3 whether or not the worker is on:
 
 More on the worker: [15-SCALING-AND-HA](15-SCALING-AND-HA.md#the-automation-worker),
 [02-INSTALL-KUBERNETES](02-INSTALL-KUBERNETES.md).
+
+---
+
+## Upgrading from 1.1.6 to 1.1.7
+
+The procedure above, with nothing to edit first. 1.1.7 adds no schema
+migration and one optional variable, `WORKER_STALL_EXIT_MS`. Coming from 1.1.5
+or earlier, read [1.1.5 to 1.1.6](#upgrading-from-115-to-116) first: its Jira
+changes come with this upgrade too.
+
+**Read this before you upgrade if TaskSense syncs with Jira:** *Disconnect*
+now pauses instead of detaching, and reading Jira's setup again brings Jira's
+"who can move" restrictions (the third and fourth rows).
+
+**Read this before you upgrade if scripts call the API:** a busy server now
+answers `503` with `Retry-After` (the first row).
+
+| Change | What to do |
+| --- | --- |
+| **Heavy reads take turns** — board reads, TQL and JQL searches and reports run at most 8 at a time in each API process and 4 at a time for one caller. A request that waits more than 15 s for its turn gets `503` with `Retry-After`. The web app and the MCP server wait and try again | Nothing for people. Scripts that call the API should honour `Retry-After`. More API replicas give more turns. |
+| **Request limits** — the Jira-compatible bulk create (`/issue/bulk`) takes at most 50 issues a request, as Jira does, and refuses a larger one with `400`. A body over 1 MB from a caller with no credential is refused before it is read; webhooks and inbound mail keep their own limits. GitHub webhook deliveries and attachment downloads and thumbnails get their own 3,000 calls a minute per address instead of sharing the API's 300 | Split bulk creates of more than 50 issues. |
+| **Disconnect pauses** — *Disconnect* (Sync) pauses every binding and keeps its pairs and its people map. Connecting the same Jira site again resumes them; connecting another site detaches them. A project detached earlier can be bound again and takes its pairs back | Nothing. To end a binding for good, use *Detach*, which asks for the project key. |
+| **Who can move a work item** — Jira's "Restrict who can move a work item" crosses as a condition on the transition the next time an admin runs *Read statuses and boards from Jira* (formerly *Bring over Jira's setup*) on a binding. Only the people, groups or space roles Jira allowed can then run that transition. *Change Jira workflows from TaskSense* (Sync → Settings) writes a changed rule to Jira before saving it here | Expect fewer people to run a restricted transition after that read, as in Jira. Writing to Jira is off by default. |
+| **Time logged in Jira** — a per-binding switch brings Jira's worklogs to the task and to Timesheet, one way. Time logged in TaskSense is never touched and nothing is written to Jira | Nothing; it is off by default. Turned on, it reads the worklogs Jira already holds, one page per worker pass. |
+| **Reports follow Jira's calculations** — a sprint report counts a done status whatever its resolution, counts work done before the start as completed outside the sprint, leaves sub-tasks out and replays the issue history. Version, epic and flow reports are computed as Jira computes them. A Jira-synced sprint takes its start and close times from Jira. Reports cut days in the workspace working calendar's time zone | Expect report numbers to differ from 1.1.6. Give the workspace a working calendar with your time zone (Service desk → SLA settings → *Working calendar*) so days are cut where your teams work. |
+| **A shorter create form** — fields that a space's work of a type rarely fills fold under *More fields*; required fields and fields holding a value never fold. A new `createFormRecent` collection keeps each person's recent creates for *Fill with my usual values* | It is on by default. To keep the full form, turn off *Hide unused fields* in Admin → Screens; each person can also change it from the form's … menu. |
+| **Stand-up and Release work** — Stand-up walks a board one person at a time and changes no data. Release work puts a kanban board's done column into a release and ships it; boards synced with Jira never offer it | Stand-up is on (*Offer Stand-up on boards*); Release work is off until an admin turns on *Offer Release work on kanban boards*. Both can differ per squad. |
+| **Sprint rights from the space** — a space role whose permission scheme grants *Manage sprints* now lets its members plan and run that board's sprints, even when their workspace role does not | Check the permission schemes that grant *Manage sprints*. |
+| **Viewers' saved filters stay their own** — a member with the viewer role cannot share a filter or subscribe others to it, and keeps at most 500 | Nothing. |
+| **The sign-in screen remembers the last account** — on a device used before, it greets the person by name and fills in the username. The browser keeps the name, login, sign-in method and time, never a token or password | It is on by default. For shared computers, turn off *Remember the last account on each device* in Admin → Authentication. |
+| **Sidebar** — everyday screens sit above Spaces, Planning is a group of its own and groups fold. The Admin console and the Knowledge Base open in a new tab | Nothing; saved personal and default layouts keep working. |
+| **Indexes** — new ones on `tasks` (creator, reporter, watchers, votes, components, case-folded title order, resolved date, type in a space), on `notifications`, the Jira sync queue, Jira people and detached pairs, and on the new `createFormRecent`. On the Jira sync queue `ws_1_status_1_runAt_1` is replaced | Nothing at the upgrade; large collections build in the background (`"indexes":"building"`) and log the `dropIndex` command for the replaced index. Run it once you keep 1.1.7. `tasks` now declares 43 indexes plus `_id`, under MongoDB's 64: drop 1.1.6's superseded ones first if you have not. |
+| **A worker on a stuck database restarts** — the import, sync and automation workers stop themselves when every database call has been refused for `WORKER_STALL_EXIT_MS` (default 300000, 5 minutes), so Kubernetes or Compose starts a fresh one | Nothing. `0` turns it off. |
+| **Settings cache with Redis** — with Redis, the split workers now trust a cached settings document for 5 s, as the API does; writes elsewhere reach them as invalidations | Nothing. |
+| **What's New** — after the upgrade, people see the 1.1.7 notes once in the app | Admin → Overview → Workspace: *Show What's New after updates* stops the pop-up, *What's New* turns the notes off altogether. |
 
 ---
 

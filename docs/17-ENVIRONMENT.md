@@ -45,7 +45,7 @@ blank, the default is the recommendation.
 
 | Variable | Required | Default | What it does | Recommended |
 | --- | --- | --- | --- | --- |
-| `TASKSENSE_VERSION` | yes | `1.1.6` in `.env.example` | The release to run. Pin it; never `latest` — a restart could move you to another version. The release stamps the real version into `.env.example`. | The version approved by change control |
+| `TASKSENSE_VERSION` | yes | `1.1.7` in `.env.example` | The release to run. Pin it; never `latest` — a restart could move you to another version. The release stamps the real version into `.env.example`. | The version approved by change control |
 | `TASKSENSE_IMAGE` | — | `ghcr.io/yurdtech/tasksense` | Image repository. Set it when you mirror into your own registry. | `harbor.corp.internal/tasksense/tasksense` if mirrored |
 | `MONGO_IMAGE` | — | `mongo` | Repository of the bundled MongoDB, and of the throwaway container `backup.sh` runs `mongodump` in for an external database. Mirror it even if you use your own MongoDB. | Your mirror, if you set `TASKSENSE_IMAGE` |
 | `MONGO_VERSION` | — | `7` | Bundled MongoDB tag. A major upgrade is a deliberate step — [08-UPGRADE](08-UPGRADE.md). | Pin a patch (`7.0.14`) for reproducible images |
@@ -148,6 +148,7 @@ either way.
 | `SYNC_WORKER_PORT` | — | `3100` | The sync worker's health and metrics port (`/live`, `/ready`, `/metrics`). | Helm: `jiraSync.port` |
 | `AUTOMATION_RUNNER` | — | `inline` | Where automation rules run (TaskSense 1.1.3 and later). `inline`: in the process whose write triggered them. `external`: in the separate automation worker (`WORKER_ROLE=automation`); every other process only writes the event to the automation queue and, with Redis, wakes the worker. Manual and incoming-webhook rules always answer inside their request. | Helm: `automationWorker.enabled` sets it for every pod |
 | `AUTOMATION_WORKER_PORT` | — | `3200` | The automation worker's health and metrics port (`/live`, `/ready`, `/metrics`). | Helm: `automationWorker.port` |
+| `WORKER_STALL_EXIT_MS` | — | `300000` | How long (ms) a worker process (`WORKER_ROLE=worker`, `sync` or `automation`) may have every database call refused — the driver estimates its round trip past the time left — before it stops itself so Kubernetes or Compose starts a fresh process (TaskSense 1.1.7 and later). `0` turns it off. | |
 | `SYNC_HEAP_MB` / `SYNC_CPU_LIMIT` / `SYNC_MEMORY_LIMIT` *(Compose)* | — | `2048` / `1` / `3g` | Heap, CPU and memory of the `sync` container. | |
 | `REPLICATION_MIN_FREE_MB` | — | `2048` | A Jira or Confluence sync run pauses itself when free disk under the database or the local file storage drops below this many MB, so it never fills the disk. An administrator resumes it from the Sync page once there is room. | Lower only on a small test installation |
 | `APP_HEAP_MB` *(Compose)* | — | `1536` | Node.js heap of the API (`--max-old-space-size`). Keep it at about 75 % of `APP_MEMORY_LIMIT`. | |
@@ -161,7 +162,7 @@ either way.
 | `LB_CPU_LIMIT` / `LB_MEMORY_LIMIT` *(Compose)* | — | `1` / `512m` | Ceilings of `tasksense-lb` (`replicas`). | |
 | `REDIS_CPU_LIMIT` / `REDIS_MEMORY_LIMIT` *(Compose)* | — | `1` / `512m` | Ceilings of the bundled Redis (`bundled-redis`). | |
 | `NODE_OPTIONS` | — | set by the stack | Compose and Helm build it from the heap settings above (`--max-old-space-size=<MB>`). Set the heap variables, not this. | |
-| `SETTINGS_CACHE_TTL_MS` | — | `30000` with `WORKER_ROLE=all`, `0` otherwise; with Redis, at most `5000` (`min(5000, that default)`) | How long a cached workspace-settings document is trusted before it is re-checked; only matters when another process writes. With Redis the other processes' writes arrive as invalidations, and the TTL only bounds how late a lost one is noticed. | |
+| `SETTINGS_CACHE_TTL_MS` | — | `30000` with `WORKER_ROLE=all`, `0` otherwise; with Redis, `5000` for every role (TaskSense 1.1.7 and later; before, `min(5000, that default)`) | How long a cached workspace-settings document is trusted before it is re-checked; only matters when another process writes. With Redis the other processes' writes arrive as invalidations, and the TTL only bounds how late a lost one is noticed. | |
 | `WEB_ASSETS_SHARED_DIR` | — | unset; the chart sets `/app/api/data/web-assets` with `RollingUpdate` (the default with Redis) | A directory on the shared data volume. Each process copies its web build's content-hashed files there at boot and serves it after its own build, so a page from one release finds its chunks on a pod of the other during a rolling update. Only needed with rolling updates. | Leave it to the chart |
 
 ## 7. Trusting your certificate authority
@@ -297,7 +298,7 @@ What we would put in `compose/.env` for a regulated installation with its own
 MongoDB, before site-specific values:
 
 ```dotenv
-TASKSENSE_VERSION=1.1.6
+TASKSENSE_VERSION=1.1.7
 COMPOSE_PROFILES=jira-sync             # your own MongoDB; add import-worker for the Jira migration
 JIRA_SYNC_RUNNER=external
 APP_URL=https://tasksense.corp.internal
